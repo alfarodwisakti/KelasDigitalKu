@@ -1,0 +1,8 @@
+node_modules/
+dist/
+public/wordcraft/
+src-tauri/target/
+src-tauri/gen/
+*.db
+*.db-shm
+*.db-wal
