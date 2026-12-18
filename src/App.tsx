@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Download,
   FileText,
   GraduationCap,
   LayoutDashboard,
@@ -74,6 +75,28 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [installPrompt, setInstallPrompt] = useState<(Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }) | null>(null);
+
+  useEffect(() => {
+    const onBeforeInstall = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> });
+    };
+    const onInstalled = () => setInstallPrompt(null);
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  const triggerInstall = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === "accepted") setInstallPrompt(null);
+  };
 
   useEffect(() => {
     if (activePage !== "Dashboard") return;
@@ -199,6 +222,11 @@ export default function App() {
               />
               <kbd>⌘ K</kbd>
             </label>
+            {installPrompt && (
+              <button className="primary-button" onClick={() => void triggerInstall()} title="Pasang sebagai aplikasi Windows / Web">
+                <Download size={15} /> Install Aplikasi
+              </button>
+            )}
             <button className="icon-button notification-button" aria-label="Pengingat" onClick={() => openPage("Pengingat")}><Bell size={18} /><i /></button>
             <div className="top-avatar">A</div>
           </div>

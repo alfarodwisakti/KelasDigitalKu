@@ -194,7 +194,7 @@ export default function CatatanKu({ onRegisterLeaveGuard }: CatatanKuProps) {
     currentDocumentRef.current = document;
     setCurrentDocument(document);
     setWordcraftReady(false);
-    setWordcraftFailed(false);
+    setWordcraftFailed(true);
     setWordcraftVersion(null);
     setEditorSessionKey((key) => key + 1);
     setEditorHtml("");
@@ -207,6 +207,14 @@ export default function CatatanKu({ onRegisterLeaveGuard }: CatatanKuProps) {
     setMessage(null);
     setEditorVisible(true);
     setReloadKey((key) => key + 1);
+    try {
+      const html = extractEditableHtml(document.file_name, bytes);
+      editorHtmlRef.current = html;
+      setEditorHtml(html);
+      setPlainTextReady(true);
+    } catch (cause) {
+      setPlainTextLoadError(cause instanceof Error ? cause.message : "Isi dokumen tidak dapat dibuka dalam editor.");
+    }
   };
 
   const enterPlainTextMode = useCallback(async (document: NotesDocument, bytes: Uint8Array, reason: string) => {
@@ -674,7 +682,7 @@ export default function CatatanKu({ onRegisterLeaveGuard }: CatatanKuProps) {
         <div>
           <div className="eyebrow">RUANG BELAJAR · PRODUKTIVITAS</div>
           <h1>CatatanKu</h1>
-          <p>Pengolah kata WordCraft dan ruang untuk dokumen sekolahmu.</p>
+          <p>Editor dokumen offline (DOCX) dan ruang catatan sekolahmu.</p>
         </div>
         <div className="notes-heading-actions">
           <button className="secondary-button" onClick={() => importInputRef.current?.click()} disabled={busy}><Upload size={15} /> Buka dokumen</button>
@@ -726,7 +734,7 @@ export default function CatatanKu({ onRegisterLeaveGuard }: CatatanKuProps) {
         )}
       </section>
 
-      <footer className="notes-library-footer"><span><Clock3 size={14} /> {documents.length ? "Dokumen terbaru berada di urutan teratas" : "DOCX, ODT, RTF, HTML, Markdown, TXT, dan format WordCraft lainnya"}</span><span className="wordcraft-credit">Editor CatatanKu menggunakan WordCraft 0.21.0 · MIT / Apache-2.0</span></footer>
+      <footer className="notes-library-footer"><span><Clock3 size={14} /> {documents.length ? "Dokumen terbaru berada di urutan teratas" : "Mendukung DOCX, ODT, RTF, HTML, Markdown, dan TXT"}</span><span className="wordcraft-credit">CatatanKu · Tersimpan offline (IndexedDB) & ekspor DOCX</span></footer>
 
       {templateDialog && (
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setTemplateDialog(false); }}>

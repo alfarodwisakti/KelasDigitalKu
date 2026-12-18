@@ -1,8 +1,4 @@
-import { isTauri } from "@tauri-apps/api/core";
-import { BaseDirectory } from "@tauri-apps/api/path";
-import { mkdir, readFile, remove, writeFile } from "@tauri-apps/plugin-fs";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { getDatabase } from "./db";
 
 export interface NotesDocument {
   id: string;
@@ -76,7 +72,7 @@ export const documentTemplates: DocumentTemplate[] = [
     { text: "Daftar Pustaka", style: "Heading1" }, { text: "Cantumkan semua sumber rujukan." },
   ] },
   { id: "daftar-isi", label: "Daftar isi", description: "Halaman pembuka untuk daftar isi otomatis.", paragraphs: [
-    { text: "Daftar Isi", style: "Title" }, { text: "Gunakan tab References di WordCraft untuk menyisipkan daftar isi otomatis." },
+    { text: "Daftar Isi", style: "Title" }, { text: "Tuliskan daftar bab dan subbab dokumenmu di sini." },
   ] },
   { id: "catatan-pelajaran", label: "Catatan pelajaran", description: "Catatan terstruktur untuk materi pelajaran.", paragraphs: [
     { text: "Catatan Pelajaran", style: "Title" }, { text: "Mata Pelajaran · Topik · Tanggal", style: "Subtitle" },
@@ -87,9 +83,7 @@ export const documentTemplates: DocumentTemplate[] = [
 ];
 
 const supportedExtensions = new Set(["docx", "docm", "dotx", "dotm", "doc", "dot", "odt", "ott", "fodt", "rtf", "txt", "md", "html", "htm", "mht", "mhtml", "tex", "json", "xml"]);
-export const notesStorageDescription = isTauri()
-  ? "Disimpan secara lokal di perangkat ini"
-  : "Disimpan lokal di browser ini (IndexedDB)";
+export const notesStorageDescription = "Tersimpan offline di perangkat ini (IndexedDB)";
 
 function escapeXml(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
@@ -317,7 +311,7 @@ export function extractPlainText(fileName: string, bytes: Uint8Array): string {
   }
   if (format === "rtf") return extractRtfText(content);
   if (["doc", "dot"].includes(format)) {
-    throw new Error("Format Word lama (.doc) tidak bisa diedit tanpa WordCraft. Berkas aslinya tetap aman dan dapat diunduh.");
+    throw new Error("Format Word lama (.doc) tidak dapat diedit langsung di browser. Konversi ke .docx terlebih dahulu atau unduh berkas aslinya.");
   }
   return content.replace(/^\uFEFF/, "");
 }
@@ -372,9 +366,6 @@ export function extractEditableHtml(fileName: string, bytes: Uint8Array): string
   return text.split(/\r?\n/).map((line) => `<p>${escapeHtml(line) || "<br>"}</p>`).join("");
 }
 
-async function ensureDocumentDirectory(): Promise<void> {
-  if (isTauri()) await mkdir("catatanku", { baseDir: BaseDirectory.AppData, recursive: true });
-}
 
 interface BrowserDocumentRecord extends NotesDocument {
   bytes: Uint8Array;
@@ -454,36 +445,18 @@ function newBrowserDocument(
 }
 
 export async function listNotesDocuments(search: string, filter: string): Promise<NotesDocument[]> {
-  if (!isTauri()) {
-    const records = await browserRequest<BrowserDocumentRecord[]>("readonly", (store) => store.getAll());
-    const query = search.trim().toLocaleLowerCase("id-ID");
-    return records
-      .filter((document) => {
-        if (query && !`${document.title} ${document.file_name}`.toLocaleLowerCase("id-ID").includes(query)) return false;
-        if (filter === "pinned" && !document.is_pinned) return false;
-        if (filter === "favorites" && !document.is_favorite) return false;
-        if (filter === "exports" ? !document.is_export : Boolean(document.is_export)) return false;
-        return true;
-      })
-      .sort((a, b) => b.is_pinned - a.is_pinned || b.is_favorite - a.is_favorite || b.updated_at.localeCompare(a.updated_at))
-      .map(browserDocumentMetadata);
-  }
-  const db = await getDatabase();
-  const conditions: string[] = [];
-  const params: unknown[] = [];
-  if (search.trim()) {
-    params.push(`%${search.trim()}%`);
-    conditions.push(`(title LIKE $${params.length} OR file_name LIKE $${params.length})`);
-  }
-  if (filter === "pinned") conditions.push("is_pinned = 1");
-  if (filter === "favorites") conditions.push("is_favorite = 1");
-  if (filter === "exports") conditions.push("is_export = 1");
-  if (filter !== "exports") conditions.push("is_export = 0");
-  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-  return db.select<NotesDocument[]>(
-    `SELECT * FROM notes_documents ${where} ORDER BY is_pinned DESC, is_favorite DESC, updated_at DESC`,
-    params,
-  );
+  const records = await browserRequest<BrowserDocumentRecord[]>("readonly", (store) => store.getAll());
+  const query = search.trim().toLocaleLowerCase("id-ID");
+  return records
+    .filter((document) => {
+      if (query && !`${document.title} ${document.file_name}`.toLocaleLowerCase("id-ID").includes(query)) return false;
+      if (filter === "pinned" && !document.is_pinned) return false;
+      if (filter === "favorites" && !document.is_favorite) return false;
+      if (filter === "exports" ? !document.is_export : Boolean(document.is_export)) return false;
+      return true;
+    })
+    .sort((a, b) => b.is_pinned - a.is_pinned || b.is_favorite - a.is_favorite || b.updated_at.localeCompare(a.updated_at))
+    .map(browserDocumentMetadata);
 }
 
 async function insertDocument(
@@ -494,29 +467,9 @@ async function insertDocument(
   isExport: boolean,
   bytes: Uint8Array,
 ): Promise<NotesDocument> {
-  if (!isTauri()) {
-    const document = newBrowserDocument(fileName, relativePath, format, template, isExport);
-    await browserRequest("readwrite", (store) => store.add(browserDocumentRecord(document, bytes)));
-    return document;
-  }
-  const id = crypto.randomUUID();
-  const title = titleForFile(fileName, format);
-  const db = await getDatabase();
-  await db.execute(
-    "INSERT INTO notes_documents (id, title, file_name, relative_path, format, template, is_export) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    [id, title, fileName, relativePath, format, template, isExport ? 1 : 0],
-  );
-  try {
-    const rows = await db.select<NotesDocument[]>("SELECT * FROM notes_documents WHERE id = $1", [id]);
-    const document = rows[0];
-    if (!document) throw new Error("Dokumen tersimpan, tetapi informasinya tidak dapat dibaca kembali.");
-    return document;
-  } catch (error) {
-    await db.execute("DELETE FROM notes_documents WHERE id = $1", [id]).catch((rollbackError: unknown) => {
-      console.error("Could not roll back CatatanKu document metadata.", rollbackError);
-    });
-    throw error;
-  }
+  const document = newBrowserDocument(fileName, relativePath, format, template, isExport);
+  await browserRequest("readwrite", (store) => store.add(browserDocumentRecord(document, bytes)));
+  return document;
 }
 
 export async function createNotesDocument(title: string, templateId: string): Promise<{ document: NotesDocument; bytes: Uint8Array }> {
@@ -525,46 +478,25 @@ export async function createNotesDocument(title: string, templateId: string): Pr
   const bytes = createTemplateDocx(templateId);
   const id = crypto.randomUUID();
   const relativePath = `catatanku/${id}.docx`;
-  await ensureDocumentDirectory();
-  if (isTauri()) await writeFile(relativePath, bytes, { baseDir: BaseDirectory.AppData, createNew: true });
-  try {
-    const document = await insertDocument(safeName, relativePath, "docx", templateId, false, bytes);
-    return { document, bytes };
-  } catch (error) {
-    if (isTauri()) await remove(relativePath, { baseDir: BaseDirectory.AppData }).catch((removeError: unknown) => {
-      console.error("Could not remove an orphaned CatatanKu template file.", removeError);
-    });
-    throw error;
-  }
+  const document = await insertDocument(safeName, relativePath, "docx", templateId, false, bytes);
+  return { document, bytes };
 }
 
 export async function importNotesDocument(fileName: string, bytes: Uint8Array): Promise<{ document: NotesDocument; bytes: Uint8Array }> {
   const safeName = safeFileName(fileName);
   const format = extension(safeName);
-  if (!supportedExtensions.has(format)) throw new Error(`Format .${format || "tanpa ekstensi"} belum didukung WordCraft.`);
+  if (!supportedExtensions.has(format)) throw new Error(`Format .${format || "tanpa ekstensi"} belum didukung CatatanKu.`);
   const id = crypto.randomUUID();
   const relativePath = `catatanku/${id}.${format}`;
-  await ensureDocumentDirectory();
-  if (isTauri()) await writeFile(relativePath, bytes, { baseDir: BaseDirectory.AppData, createNew: true });
-  try {
-    const document = await insertDocument(safeName, relativePath, format, "import", false, bytes);
-    return { document, bytes };
-  } catch (error) {
-    if (isTauri()) await remove(relativePath, { baseDir: BaseDirectory.AppData }).catch((removeError: unknown) => {
-      console.error("Could not remove an orphaned imported CatatanKu file.", removeError);
-    });
-    throw error;
-  }
+  const document = await insertDocument(safeName, relativePath, format, "import", false, bytes);
+  return { document, bytes };
 }
 
 export async function readNotesDocument(document: NotesDocument): Promise<Uint8Array> {
   if (!document.relative_path.startsWith("catatanku/")) throw new Error("Lokasi dokumen tidak valid.");
-  if (!isTauri()) {
-    const record = await browserRequest<BrowserDocumentRecord | undefined>("readonly", (store) => store.get(document.id));
-    if (!record) throw new Error("Dokumen tidak ditemukan di penyimpanan browser.");
-    return record.bytes.slice();
-  }
-  return readFile(document.relative_path, { baseDir: BaseDirectory.AppData });
+  const record = await browserRequest<BrowserDocumentRecord | undefined>("readonly", (store) => store.get(document.id));
+  if (!record) throw new Error("Dokumen tidak ditemukan di penyimpanan lokal.");
+  return record.bytes.slice();
 }
 
 export async function saveNotesDocument(
@@ -583,71 +515,24 @@ export async function saveNotesDocument(
   if (isExport || (!activeDocument && !saveAs)) {
     const exportId = crypto.randomUUID();
     const relativePath = `catatanku/${exportId}.${format}`;
-    await ensureDocumentDirectory();
-    if (isTauri()) await writeFile(relativePath, bytes, { baseDir: BaseDirectory.AppData, createNew: true });
-    try {
-      return { document: await insertDocument(safeName, relativePath, format, "export", true, bytes), isExport: true };
-    } catch (error) {
-      if (isTauri()) await remove(relativePath, { baseDir: BaseDirectory.AppData }).catch((removeError: unknown) => {
-        console.error("Could not remove an orphaned CatatanKu export.", removeError);
-      });
-      throw error;
-    }
+    return { document: await insertDocument(safeName, relativePath, format, "export", true, bytes), isExport: true };
   }
 
   if (activeDocument) {
-    if (!isTauri()) {
-      const document = await browserMutateDocument(activeDocument.id, (current) => ({
-        ...current,
-        title: saveAs ? titleForFile(safeName, format) : titleForFile(current.file_name, format),
-        file_name: saveAs ? safeName : current.file_name,
-        relative_path: `catatanku/${activeDocument.id}-${crypto.randomUUID()}.${format}`,
-        format,
-        is_export: saveAs ? 0 : current.is_export,
-        updated_at: localTimestamp(),
-      }), bytes);
-      return { document, isExport: false };
-    }
-    const db = await getDatabase();
-    const relativePath = `catatanku/${activeDocument.id}-${crypto.randomUUID()}.${format}`;
-    const storedFileName = saveAs ? safeName : activeDocument.file_name;
-    const storedTitle = saveAs ? titleForFile(safeName, format) : titleForFile(activeDocument.file_name, format);
-    await writeFile(relativePath, bytes, { baseDir: BaseDirectory.AppData, createNew: true });
-    let metadataUpdated = false;
-    try {
-      await db.execute(
-        "UPDATE notes_documents SET title = $1, file_name = $2, relative_path = $3, format = $4, is_export = CASE WHEN $6 = 1 THEN 0 ELSE is_export END, updated_at = CURRENT_TIMESTAMP WHERE id = $5",
-        [storedTitle, storedFileName, relativePath, format, activeDocument.id, saveAs ? 1 : 0],
-      );
-      metadataUpdated = true;
-      await remove(activeDocument.relative_path, { baseDir: BaseDirectory.AppData }).catch((error: unknown) => {
-        console.error("Could not clean up the previous CatatanKu document revision.", error);
-      });
-      const rows = await db.select<NotesDocument[]>("SELECT * FROM notes_documents WHERE id = $1", [activeDocument.id]);
-      const document = rows[0];
-      if (!document) throw new Error("Dokumen tersimpan, tetapi informasinya tidak dapat dibaca kembali.");
-      return { document, isExport: false };
-    } catch (error) {
-      if (!metadataUpdated) {
-        await remove(relativePath, { baseDir: BaseDirectory.AppData }).catch((removeError: unknown) => {
-          console.error("Could not remove an unsaved CatatanKu revision.", removeError);
-        });
-      }
-      throw error;
-    }
+    const document = await browserMutateDocument(activeDocument.id, (current) => ({
+      ...current,
+      title: saveAs ? titleForFile(safeName, format) : titleForFile(current.file_name, format),
+      file_name: saveAs ? safeName : current.file_name,
+      relative_path: `catatanku/${activeDocument.id}-${crypto.randomUUID()}.${format}`,
+      format,
+      is_export: saveAs ? 0 : current.is_export,
+      updated_at: localTimestamp(),
+    }), bytes);
+    return { document, isExport: false };
   }
 
   const relativePath = `catatanku/${crypto.randomUUID()}.${format}`;
-  await ensureDocumentDirectory();
-  if (isTauri()) await writeFile(relativePath, bytes, { baseDir: BaseDirectory.AppData, createNew: true });
-  try {
-    return { document: await insertDocument(safeName, relativePath, format, "blank", false, bytes), isExport: false };
-  } catch (error) {
-    if (isTauri()) await remove(relativePath, { baseDir: BaseDirectory.AppData }).catch((removeError: unknown) => {
-      console.error("Could not remove an orphaned CatatanKu document.", removeError);
-    });
-    throw error;
-  }
+  return { document: await insertDocument(safeName, relativePath, format, "blank", false, bytes), isExport: false };
 }
 
 export async function setNotesDocumentFlag(
@@ -655,56 +540,18 @@ export async function setNotesDocumentFlag(
   flag: "is_favorite" | "is_pinned",
   value: boolean,
 ): Promise<void> {
-  if (!isTauri()) {
-    await browserMutateDocument(id, (document) => ({ ...document, [flag]: value ? 1 : 0, updated_at: localTimestamp() }));
-    return;
-  }
-  const db = await getDatabase();
-  await db.execute(`UPDATE notes_documents SET ${flag} = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2`, [value ? 1 : 0, id]);
+  await browserMutateDocument(id, (document) => ({ ...document, [flag]: value ? 1 : 0, updated_at: localTimestamp() }));
 }
 
 export async function renameNotesDocument(id: string, title: string): Promise<void> {
   const nextTitle = title.trim().slice(0, 100);
   if (!nextTitle) throw new Error("Nama dokumen tidak boleh kosong.");
-  if (!isTauri()) {
-    await browserMutateDocument(id, (document) => ({ ...document, title: nextTitle, updated_at: localTimestamp() }));
-    return;
-  }
-  const db = await getDatabase();
-  await db.execute("UPDATE notes_documents SET title = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2", [nextTitle, id]);
+  await browserMutateDocument(id, (document) => ({ ...document, title: nextTitle, updated_at: localTimestamp() }));
 }
 
 export async function deleteNotesDocument(document: NotesDocument): Promise<void> {
   if (!document.relative_path.startsWith("catatanku/")) throw new Error("Lokasi dokumen tidak valid.");
-  if (!isTauri()) {
-    await browserRequest("readwrite", (store) => store.delete(document.id));
-    return;
-  }
-  const db = await getDatabase();
-  await db.execute("DELETE FROM notes_documents WHERE id = $1", [document.id]);
-  try {
-    await remove(document.relative_path, { baseDir: BaseDirectory.AppData });
-  } catch (error) {
-    await db.execute(
-      "INSERT INTO notes_documents (id, title, file_name, relative_path, format, template, is_favorite, is_pinned, is_export, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
-      [
-        document.id,
-        document.title,
-        document.file_name,
-        document.relative_path,
-        document.format,
-        document.template,
-        document.is_favorite,
-        document.is_pinned,
-        document.is_export,
-        document.created_at,
-        document.updated_at,
-      ],
-    ).catch((rollbackError: unknown) => {
-      console.error("Could not restore CatatanKu document metadata after a failed file deletion.", rollbackError);
-    });
-    throw error;
-  }
+  await browserRequest("readwrite", (store) => store.delete(document.id));
 }
 
 export async function toggleNotesDocumentPin(id: string, pinned: boolean): Promise<void> {
@@ -730,7 +577,7 @@ async function browserMutateDocument(
     request.onsuccess = () => {
       const record = request.result as BrowserDocumentRecord | undefined;
       if (!record) {
-        failure = new Error("Dokumen tidak ditemukan di penyimpanan browser.");
+        failure = new Error("Dokumen tidak ditemukan di penyimpanan lokal.");
         transaction.abort();
         return;
       }
@@ -738,7 +585,7 @@ async function browserMutateDocument(
       store.put(browserDocumentRecord(updatedDocument, bytes ?? record.bytes));
     };
     request.onerror = () => {
-      failure = request.error ?? new Error("Dokumen gagal dibaca dari penyimpanan browser.");
+      failure = request.error ?? new Error("Dokumen gagal dibaca dari penyimpanan lokal.");
       transaction.abort();
     };
     transaction.oncomplete = () => resolve(updatedDocument);
