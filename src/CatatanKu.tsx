@@ -107,6 +107,8 @@ export default function CatatanKu({ onRegisterLeaveGuard }: CatatanKuProps) {
   const [currentDocument, setCurrentDocument] = useState<NotesDocument | null>(null);
   const [wordcraftReady, setWordcraftReady] = useState(false);
   const [wordcraftFailed, setWordcraftFailed] = useState(false);
+  const [wordcraftVersion, setWordcraftVersion] = useState<string | null>(null);
+  const [editorSessionKey, setEditorSessionKey] = useState(0);
   const [editorHtml, setEditorHtml] = useState("");
   const [plainTextReady, setPlainTextReady] = useState(false);
   const [plainTextLoadError, setPlainTextLoadError] = useState<string | null>(null);
@@ -193,6 +195,8 @@ export default function CatatanKu({ onRegisterLeaveGuard }: CatatanKuProps) {
     setCurrentDocument(document);
     setWordcraftReady(false);
     setWordcraftFailed(false);
+    setWordcraftVersion(null);
+    setEditorSessionKey((key) => key + 1);
     setEditorHtml("");
     editorHtmlRef.current = "";
     editorRevisionRef.current = 0;
@@ -348,6 +352,7 @@ export default function CatatanKu({ onRegisterLeaveGuard }: CatatanKuProps) {
     if (payload.type === "wordcraft:ready") {
       setWordcraftReady(true);
       setWordcraftFailed(false);
+      setWordcraftVersion(typeof payload.version === "string" && payload.version.trim() ? payload.version.trim() : null);
       setSaveStatus("idle");
       const pending = pendingOpenRef.current;
       if (pending) sendOpenToWordcraft(pending.document, pending.bytes);
@@ -518,50 +523,69 @@ export default function CatatanKu({ onRegisterLeaveGuard }: CatatanKuProps) {
         <header className="word-app-titlebar">
           <div className="word-quick-actions">
             <button className="word-quick-back" onClick={closeEditor} aria-label="Kembali ke CatatanKu" title="Kembali ke CatatanKu"><ArrowLeft size={16} /></button>
-            <label className="word-autosave"><span>AutoSave</span><input type="checkbox" checked={autoSave} onChange={(event) => setAutoSave(event.target.checked)} /><i /></label>
-            <button className="word-quick-icon" onClick={() => savePlainText(editorHtmlRef.current)} aria-label="Simpan" title="Simpan"><FileText size={15} /></button>
-            <button className="word-quick-icon" onClick={() => runEditorCommand("undo")} aria-label="Urungkan" title="Urungkan"><Undo2 size={15} /></button>
-            <button className="word-quick-icon" onClick={() => runEditorCommand("redo")} aria-label="Ulangi" title="Ulangi"><Redo2 size={15} /></button>
-            <button className="word-quick-icon" aria-label="Opsi lainnya" title="Opsi lainnya"><MoreHorizontal size={17} /></button>
+            {wordcraftFailed && (
+              <>
+                <label className="word-autosave"><span>AutoSave</span><input type="checkbox" checked={autoSave} onChange={(event) => setAutoSave(event.target.checked)} /><i /></label>
+                <button className="word-quick-icon" onClick={() => savePlainText(editorHtmlRef.current)} aria-label="Simpan" title="Simpan"><FileText size={15} /></button>
+                <button className="word-quick-icon" onClick={() => runEditorCommand("undo")} aria-label="Urungkan" title="Urungkan"><Undo2 size={15} /></button>
+                <button className="word-quick-icon" onClick={() => runEditorCommand("redo")} aria-label="Ulangi" title="Ulangi"><Redo2 size={15} /></button>
+                <button className="word-quick-icon" aria-label="Opsi lainnya" title="Opsi lainnya"><MoreHorizontal size={17} /></button>
+              </>
+            )}
           </div>
-          <div className="word-title-status"><strong>{currentDocument?.title ?? "Dokumen baru"}</strong><span>— {statusText[saveStatus]}</span></div>
-          <label className="word-command-search"><Search size={14} /><input aria-label="Cari perintah" placeholder="Cari perintah dan bantuan" onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              const term = event.currentTarget.value.toLowerCase();
-              if (term.includes("tebal")) runEditorCommand("bold");
-              else if (term.includes("miring")) runEditorCommand("italic");
-              else if (term.includes("simpan")) savePlainText(editorHtmlRef.current);
-              else if (term.includes("judul")) runEditorCommand("formatBlock", "H1");
-              event.currentTarget.value = "";
-            }
-          }} /></label>
-          <div className="word-account-actions"><button title="Komentar">Komentar</button><button title="Mode pengeditan">✎ Pengeditan⌄</button><button className="word-share-button" onClick={downloadPlainTextDocx}><Download size={13} /> Unduh</button></div>
+          <div className="word-title-status">
+            <strong>{currentDocument?.title ?? "Dokumen baru"}</strong>
+            <span>— {message && saveStatus !== "error" ? message : statusText[saveStatus]}</span>
+          </div>
+          {wordcraftFailed ? (
+            <>
+              <label className="word-command-search"><Search size={14} /><input aria-label="Cari perintah" placeholder="Cari perintah dan bantuan" onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  const term = event.currentTarget.value.toLowerCase();
+                  if (term.includes("tebal")) runEditorCommand("bold");
+                  else if (term.includes("miring")) runEditorCommand("italic");
+                  else if (term.includes("simpan")) savePlainText(editorHtmlRef.current);
+                  else if (term.includes("judul")) runEditorCommand("formatBlock", "H1");
+                  event.currentTarget.value = "";
+                }
+              }} /></label>
+              <div className="word-account-actions"><button title="Komentar">Komentar</button><button title="Mode pengeditan">✎ Pengeditan⌄</button><button className="word-share-button" onClick={downloadPlainTextDocx}><Download size={13} /> Unduh</button></div>
+            </>
+          ) : (
+            <div className="word-account-actions">
+              <span className="wordcraft-credit">WordCraft {wordcraftVersion ?? "0.21.0"}</span>
+            </div>
+          )}
         </header>
 
-        <nav className="word-ribbon-tabs" aria-label="Pita perintah">
-          {ribbonTabs.map((tab) => <button key={tab} role="tab" aria-selected={activeRibbonTab === tab} className={activeRibbonTab === tab ? "active" : ""} onClick={() => setActiveRibbonTab(tab)}>{tab}</button>)}
-        </nav>
+        {wordcraftFailed && (
+          <>
+            <nav className="word-ribbon-tabs" aria-label="Pita perintah">
+              {ribbonTabs.map((tab) => <button key={tab} role="tab" aria-selected={activeRibbonTab === tab} className={activeRibbonTab === tab ? "active" : ""} onClick={() => setActiveRibbonTab(tab)}>{tab}</button>)}
+            </nav>
 
-        <section className="word-ribbon" aria-label={`Perintah ${activeRibbonTab}`}>
-          {activeRibbonTab === "Home" || activeRibbonTab === "Review" ? (
-            <>
-              <div className="word-ribbon-group word-clipboard-group"><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("paste")}><FileText size={20} />Paste</button><div><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("cut")}>✂ Cut</button><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("copy")}>▢ Copy</button><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("formatBlock", "P")}>Format</button></div><small>Clipboard</small></div>
-              <div className="word-ribbon-group word-font-group"><div className="word-control-row"><select aria-label="Jenis huruf" defaultValue="Arial" onChange={(event) => runEditorCommand("fontName", event.target.value)}><option>Arial</option><option>Calibri</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option></select><select aria-label="Ukuran huruf" defaultValue="12" onChange={(event) => runEditorCommand("fontSize", event.target.value === "12" ? "3" : event.target.value === "14" ? "4" : event.target.value === "16" ? "5" : "6")}><option value="10">10</option><option value="12">12</option><option value="14">14</option><option value="16">16</option><option value="20">20</option><option value="24">24</option><option value="32">32</option></select></div><div className="word-format-row"><button title="Tebal" aria-label="Tebal" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("bold")}><Bold size={15} /></button><button title="Miring" aria-label="Miring" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("italic")}><Italic size={15} /></button><button title="Garis bawah" aria-label="Garis bawah" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("underline")}><Underline size={15} /></button><button title="Coret" aria-label="Coret" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("strikeThrough")}><Strikethrough size={15} /></button><button title="Warna teks" aria-label="Warna teks" className="word-color-tool" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("foreColor", "#c43d2d")}>A<i /></button><button title="Sorot teks" aria-label="Sorot teks" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("hiliteColor", "#fff2a8")}><Highlighter size={15} /></button></div><small>Font</small></div>
-              <div className="word-ribbon-group word-paragraph-group"><div className="word-format-row"><button title="Rata kiri" aria-label="Rata kiri" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("justifyLeft")}><AlignLeft size={16} /></button><button title="Rata tengah" aria-label="Rata tengah" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("justifyCenter")}><AlignCenter size={16} /></button><button title="Rata kanan" aria-label="Rata kanan" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("justifyRight")}><AlignRight size={16} /></button><button title="Kurangi inden" aria-label="Kurangi inden" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("outdent")}><IndentDecrease size={15} /></button><button title="Tambah inden" aria-label="Tambah inden" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("indent")}><IndentIncrease size={15} /></button></div><div className="word-format-row"><button title="Daftar berpoin" aria-label="Daftar berpoin" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertUnorderedList")}><List size={16} /></button><button title="Daftar bernomor" aria-label="Daftar bernomor" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertOrderedList")}><ListOrdered size={16} /></button><button title="Kurangi inden paragraf" aria-label="Kurangi inden paragraf" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("outdent")}><Minus size={15} /></button><button title="Warna sorot" aria-label="Warna sorot" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("hiliteColor", "#fff2a8")}><Highlighter size={15} /></button></div><small>Paragraph</small></div>
-              <div className="word-ribbon-group word-styles-group"><button className="word-style-card selected" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("formatBlock", "P")}><strong>AaBbCcDd</strong><small>Normal</small></button><button className="word-style-card" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("formatBlock", "H1")}><strong>Heading</strong><small>Heading 1</small></button><button className="word-style-card" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("formatBlock", "H2")}><strong>Heading</strong><small>Heading 2</small></button><small>Styles</small></div>
-              <div className="word-ribbon-group word-editing-group"><button onClick={() => setNavigationTab("Results")}><Search size={14} /> Find</button><button onClick={() => setNavigationTab("Results")}>Replace</button><button onClick={() => setNavigationTab("Headings")}>Select</button><small>Editing</small></div>
-            </>
-          ) : activeRibbonTab === "Insert" ? (
-            <>
-              <div className="word-ribbon-group"><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertHTML", "<h1>Judul</h1>")}><Heading1 size={18} /> Judul</button><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertHTML", "<hr><p></p>")}><Minus size={18} /> Garis</button><small>Pages</small></div>
-              <div className="word-ribbon-group"><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertUnorderedList")}><List size={18} /> Daftar</button><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertOrderedList")}><ListOrdered size={18} /> Nomor</button><small>Lists</small></div>
-            </>
-          ) : activeRibbonTab === "View" ? (
-            <div className="word-ribbon-group"><button onClick={() => setZoom(Math.max(60, zoom - 10))}><Minus size={16} /> Perkecil</button><button onClick={() => setZoom(Math.min(160, zoom + 10))}>Perbesar <Plus size={16} /></button><button onClick={() => setNavigationVisible(!navigationVisible)}>Navigation Pane</button><small>View</small></div>
-          ) : (
-            <div className="word-ribbon-group word-ribbon-hint"><span>{activeRibbonTab === "File" ? "Kelola dan simpan dokumen" : `${activeRibbonTab} · alat dokumen`}</span><button onClick={() => savePlainText(editorHtmlRef.current)}><FileText size={15} /> Simpan</button><button onClick={downloadPlainTextDocx}><Download size={15} /> Unduh DOCX</button></div>
-          )}
-        </section>
+            <section className="word-ribbon" aria-label={`Perintah ${activeRibbonTab}`}>
+              {activeRibbonTab === "Home" || activeRibbonTab === "Review" ? (
+                <>
+                  <div className="word-ribbon-group word-clipboard-group"><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("paste")}><FileText size={20} />Paste</button><div><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("cut")}>✂ Cut</button><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("copy")}>▢ Copy</button><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("formatBlock", "P")}>Format</button></div><small>Clipboard</small></div>
+                  <div className="word-ribbon-group word-font-group"><div className="word-control-row"><select aria-label="Jenis huruf" defaultValue="Arial" onChange={(event) => runEditorCommand("fontName", event.target.value)}><option>Arial</option><option>Calibri</option><option>Georgia</option><option>Times New Roman</option><option>Verdana</option></select><select aria-label="Ukuran huruf" defaultValue="12" onChange={(event) => runEditorCommand("fontSize", event.target.value === "12" ? "3" : event.target.value === "14" ? "4" : event.target.value === "16" ? "5" : "6")}><option value="10">10</option><option value="12">12</option><option value="14">14</option><option value="16">16</option><option value="20">20</option><option value="24">24</option><option value="32">32</option></select></div><div className="word-format-row"><button title="Tebal" aria-label="Tebal" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("bold")}><Bold size={15} /></button><button title="Miring" aria-label="Miring" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("italic")}><Italic size={15} /></button><button title="Garis bawah" aria-label="Garis bawah" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("underline")}><Underline size={15} /></button><button title="Coret" aria-label="Coret" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("strikeThrough")}><Strikethrough size={15} /></button><button title="Warna teks" aria-label="Warna teks" className="word-color-tool" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("foreColor", "#c43d2d")}>A<i /></button><button title="Sorot teks" aria-label="Sorot teks" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("hiliteColor", "#fff2a8")}><Highlighter size={15} /></button></div><small>Font</small></div>
+                  <div className="word-ribbon-group word-paragraph-group"><div className="word-format-row"><button title="Rata kiri" aria-label="Rata kiri" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("justifyLeft")}><AlignLeft size={16} /></button><button title="Rata tengah" aria-label="Rata tengah" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("justifyCenter")}><AlignCenter size={16} /></button><button title="Rata kanan" aria-label="Rata kanan" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("justifyRight")}><AlignRight size={16} /></button><button title="Kurangi inden" aria-label="Kurangi inden" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("outdent")}><IndentDecrease size={15} /></button><button title="Tambah inden" aria-label="Tambah inden" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("indent")}><IndentIncrease size={15} /></button></div><div className="word-format-row"><button title="Daftar berpoin" aria-label="Daftar berpoin" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertUnorderedList")}><List size={16} /></button><button title="Daftar bernomor" aria-label="Daftar bernomor" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertOrderedList")}><ListOrdered size={16} /></button><button title="Kurangi inden paragraf" aria-label="Kurangi inden paragraf" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("outdent")}><Minus size={15} /></button><button title="Warna sorot" aria-label="Warna sorot" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("hiliteColor", "#fff2a8")}><Highlighter size={15} /></button></div><small>Paragraph</small></div>
+                  <div className="word-ribbon-group word-styles-group"><button className="word-style-card selected" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("formatBlock", "P")}><strong>AaBbCcDd</strong><small>Normal</small></button><button className="word-style-card" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("formatBlock", "H1")}><strong>Heading</strong><small>Heading 1</small></button><button className="word-style-card" onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("formatBlock", "H2")}><strong>Heading</strong><small>Heading 2</small></button><small>Styles</small></div>
+                  <div className="word-ribbon-group word-editing-group"><button onClick={() => setNavigationTab("Results")}><Search size={14} /> Find</button><button onClick={() => setNavigationTab("Results")}>Replace</button><button onClick={() => setNavigationTab("Headings")}>Select</button><small>Editing</small></div>
+                </>
+              ) : activeRibbonTab === "Insert" ? (
+                <>
+                  <div className="word-ribbon-group"><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertHTML", "<h1>Judul</h1>")}><Heading1 size={18} /> Judul</button><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertHTML", "<hr><p></p>")}><Minus size={18} /> Garis</button><small>Pages</small></div>
+                  <div className="word-ribbon-group"><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertUnorderedList")}><List size={18} /> Daftar</button><button onMouseDown={(event) => event.preventDefault()} onClick={() => runEditorCommand("insertOrderedList")}><ListOrdered size={18} /> Nomor</button><small>Lists</small></div>
+                </>
+              ) : activeRibbonTab === "View" ? (
+                <div className="word-ribbon-group"><button onClick={() => setZoom(Math.max(60, zoom - 10))}><Minus size={16} /> Perkecil</button><button onClick={() => setZoom(Math.min(160, zoom + 10))}>Perbesar <Plus size={16} /></button><button onClick={() => setNavigationVisible(!navigationVisible)}>Navigation Pane</button><small>View</small></div>
+              ) : (
+                <div className="word-ribbon-group word-ribbon-hint"><span>{activeRibbonTab === "File" ? "Kelola dan simpan dokumen" : `${activeRibbonTab} · alat dokumen`}</span><button onClick={() => savePlainText(editorHtmlRef.current)}><FileText size={15} /> Simpan</button><button onClick={downloadPlainTextDocx}><Download size={15} /> Unduh DOCX</button></div>
+              )}
+            </section>
+          </>
+        )}
 
         {wordcraftFailed && (
           <section className="notes-word-workspace" aria-label="Editor CatatanKu">
@@ -624,7 +648,7 @@ export default function CatatanKu({ onRegisterLeaveGuard }: CatatanKuProps) {
         )}
         {!wordcraftFailed && (
           <iframe
-            key={reloadKey}
+            key={editorSessionKey}
             ref={iframeRef}
             className={`wordcraft-frame${wordcraftReady ? " is-ready" : ""}`}
             title="Editor dokumen WordCraft"
@@ -702,7 +726,7 @@ export default function CatatanKu({ onRegisterLeaveGuard }: CatatanKuProps) {
         )}
       </section>
 
-      <footer className="notes-library-footer"><span><Clock3 size={14} /> {documents.length ? "Dokumen terbaru berada di urutan teratas" : "DOCX, ODT, RTF, HTML, Markdown, TXT, dan format WordCraft lainnya"}</span><span className="wordcraft-credit">Editor CatatanKu menggunakan WordCraft · MIT / Apache-2.0</span></footer>
+      <footer className="notes-library-footer"><span><Clock3 size={14} /> {documents.length ? "Dokumen terbaru berada di urutan teratas" : "DOCX, ODT, RTF, HTML, Markdown, TXT, dan format WordCraft lainnya"}</span><span className="wordcraft-credit">Editor CatatanKu menggunakan WordCraft 0.21.0 · MIT / Apache-2.0</span></footer>
 
       {templateDialog && (
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setTemplateDialog(false); }}>

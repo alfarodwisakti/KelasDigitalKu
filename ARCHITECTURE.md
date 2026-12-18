@@ -12,31 +12,32 @@ Tauri 2 (Windows shell)
 ├── SQLite (local academic data, migrations, backup/restore)
 ├── Windows notifications (reminders, later phase)
 └── CatatanKu
-    └── WordCraft WebAssembly runner (official WordCraft UI and document engine)
+    └── WordCraft 0.21.0 WebAssembly runner (official WordCraft UI and document engine)
         └── same-origin iframe host bridge ↔ parent app ↔ SQLite document store
 ```
 
 ## WordCraft findings
 
-The supplied source is WordCraft 0.15.1, a Rust/egui word processor licensed under
+The supplied source is WordCraft 0.21.0, a Rust/egui word processor licensed under
 MIT OR Apache-2.0. Its source is preserved without modification under
-[`vendor/wordcraft-main`](./vendor/wordcraft-main); the upstream `LICENSE-MIT`,
+[`vendor/wordcraft-0.21.0`](./vendor/wordcraft-0.21.0); the upstream `LICENSE-MIT`,
 `LICENSE-APACHE`, `NOTICE`, and `ATTRIBUTION.md` remain alongside it.
 
 The workspace is layered: geometry and document model; layout, DOCX and other
 formats; rendering/PDF; editor engine; egui UI; then desktop, CLI, and web apps.
 The desktop and browser entry points both instantiate the same `WordApp`. The
 browser runner (`apps/wordcraft-web`) supports an iframe host mode
-(`?host=parent`) that exchanges document open/save messages with its same-origin
-parent. This is the intended integration seam for CatatanKu: WordCraft remains
-the editor, while KelasDigitalku owns local document metadata and persistence.
+(`?host=parent`) and a page host mode (`data-host="page"`) via `craft-web-host`
+that exchanges document open/save messages with its same-origin parent. This is
+the intended integration seam for CatatanKu: WordCraft remains the editor, while
+KelasDigitalku owns local document metadata and persistence.
 
 Upstream describes DOCX read/write, legacy DOC import, PDF export, ODT, RTF, HTML,
 Markdown, LaTeX, and TXT support, along with tables, references, review/track
-changes, and document templates. The README marks the project alpha; conversion
-fidelity and some advanced document features are still evolving. Browser mode
-does not provide the desktop TCP control channel and uses browser file/save
-services. WordCraft web build requires Rust, `wasm32-unknown-unknown`, and Trunk.
+changes, and document templates. Browser mode does not provide the desktop TCP
+control channel and uses browser file/save services (or host-managed saves in
+`?host=parent` mode). WordCraft 0.21.0 web build requires Rust 1.95+,
+`wasm32-unknown-unknown`, and Trunk.
 
 ## Runtime and data boundaries
 
@@ -72,7 +73,7 @@ services. WordCraft web build requires Rust, `wasm32-unknown-unknown`, and Trunk
 3. **Calendar and reminders:** integrated academic calendar and configurable
    Windows notifications.
 4. **CatatanKu integration (implemented; desktop runtime validation pending):**
-   build the supplied WordCraft web runner and connect its iframe host bridge to
+   build the supplied WordCraft 0.21.0 web runner and connect its iframe host bridge to
    the Tauri document store. Browser previews use IndexedDB for the document
    library and bytes. When WordCraft is not built, the text-editor fallback
    supports local edits, autosave, and DOCX export. The library includes
@@ -89,5 +90,5 @@ This workspace currently has Node.js/npm but no Rust/Cargo toolchain. Frontend
 compilation can be checked independently, and CatatanKu's text editor works
 without WordCraft. Running the native Tauri shell, exercising its SQLite and
 filesystem plugins, building the optional WordCraft WebAssembly editor, and
-producing the Windows installer still require Rust and Windows build tools.
+producing the Windows installer still require Rust (1.95+) and Windows build tools.
 WordCraft additionally requires the `wasm32-unknown-unknown` target and Trunk.

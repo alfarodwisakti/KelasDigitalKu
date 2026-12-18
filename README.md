@@ -18,9 +18,9 @@ Implemented:
 - Form validation, edit/delete confirmations, explicit storage errors, and
   dashboard refreshes after academic data changes.
 - CatatanKu document library, DOCX-based school templates, supported-format
-  imports, pinned/favorite/recent lists, and local WordCraft iframe bridge.
-- WordCraft source preservation, license notices, and a reproducible WebAssembly
-  build command.
+  imports, pinned/favorite/recent lists, and local WordCraft 0.21.0 iframe bridge.
+- WordCraft 0.21.0 source preservation, license notices, and a reproducible
+  WebAssembly build command.
 
 Not implemented yet: automated reminders, academic calendar, document recovery,
 custom folders, database backup/restore, and installer verification. When the
@@ -32,7 +32,7 @@ upcoming rather than represented as finished features.
 ## Development requirements
 
 - Node.js and npm
-- Rust toolchain for the Tauri desktop app
+- Rust toolchain (1.95+ for WordCraft 0.21.0 and Tauri desktop app)
 - Microsoft C++ Build Tools with Windows SDK
 - WebView2 Runtime
 - Optional rich-text editor: Rust `wasm32-unknown-unknown` target and Trunk
@@ -44,7 +44,7 @@ npm install
 npm run tauri dev
 ```
 
-To enable the full WordCraft rich-text editor, build its optional WebAssembly
+To enable the full WordCraft 0.21.0 rich-text editor, build its optional WebAssembly
 bundle before starting the desktop shell:
 
 ```powershell
@@ -68,5 +68,6 @@ bundle; the Tauri development and production commands do not require it.
 ## Architecture and licensing
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the WordCraft analysis and staged
-integration plan. The supplied upstream source and its licenses are preserved
-under `vendor/wordcraft-main`; see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+integration plan. The supplied upstream source (WordCraft 0.21.0) and its licenses
+are preserved under `vendor/wordcraft-0.21.0`; see
+[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
